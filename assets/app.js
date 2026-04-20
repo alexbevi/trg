@@ -32,6 +32,7 @@ const state = {
   currentPath: "data",
   currentFilter: "",
   reviewFacet: null,
+  contributorSort: { field: "name", direction: "asc" },
   zipCache: new Map(),
   blobUrls: [],
   resourceReturnFocus: null,
@@ -147,17 +148,20 @@ function selectPage(page) {
 }
 
 function setArchiveView(view) {
-  state.currentView = view === "reviews" ? "reviews" : "ftp";
+  state.currentView = ["reviews", "contributors"].includes(view) ? view : "ftp";
   state.reviewFacet = state.currentView === "reviews" ? state.reviewFacet : null;
   els.archiveViewButtons.forEach((button) => {
     button.classList.toggle("active", button.dataset.archiveView === state.currentView);
   });
-  els.filter.placeholder = state.currentView === "reviews" ? "reviewer, publisher, packager" : "quake, nfo, reader";
+  if (state.currentView === "reviews") els.filter.placeholder = "reviewer, publisher, packager";
+  else if (state.currentView === "contributors") els.filter.placeholder = "contributor";
+  else els.filter.placeholder = "quake, nfo, reader";
   renderCurrentView();
 }
 
 function renderCurrentView() {
   if (state.currentView === "reviews") renderReviews();
+  else if (state.currentView === "contributors") renderContributors();
   else renderDirectory(state.currentPath);
 }
 
@@ -320,7 +324,7 @@ function filteredReviews() {
   return (state.manifest.reviews || [])
     .filter((review) => {
       if (!state.reviewFacet) return true;
-      return normalizeFacet(review[state.reviewFacet.field]) === normalizeFacet(state.reviewFacet.value);
+      return reviewMatchesFacet(review, state.reviewFacet);
     })
     .filter((review) => {
       if (!query) return true;
@@ -336,6 +340,144 @@ function filteredReviews() {
         review.nfoEntry
       ].join(" ").toLowerCase().includes(query);
     });
+}
+
+function reviewMatchesFacet(review, facet) {
+  if (facet.mode === "contributor") {
+    return contributorNames(review[facet.field]).some((name) => normalizeFacet(name) === normalizeFacet(facet.value));
+  }
+  return normalizeFacet(review[facet.field]) === normalizeFacet(facet.value);
+}
+
+function renderContributors() {
+  renderContributorsHeader();
+  els.path.textContent = "/contributors";
+  els.listing.textContent = "";
+
+  const contributors = filteredContributors();
+  const summary = document.createElement("tr");
+  summary.className = "review-summary-row";
+  const summaryCell = document.createElement("td");
+  summaryCell.colSpan = 3;
+  summaryCell.textContent = `${contributors.length} contributor${contributors.length === 1 ? "" : "s"} from review NFO metadata`;
+  summary.append(summaryCell);
+  els.listing.append(summary);
+
+  const fragment = document.createDocumentFragment();
+  for (const contributor of contributors) {
+    const row = document.createElement("tr");
+    row.append(
+      cell(contributor.name),
+      contributorCountCell("reviewer", contributor.name, contributor.reviewCount),
+      contributorCountCell("packager", contributor.name, contributor.packagerCount)
+    );
+    fragment.append(row);
+  }
+  els.listing.append(fragment);
+}
+
+function filteredContributors() {
+  const query = state.currentFilter;
+  return buildContributors()
+    .filter((contributor) => !query || contributor.name.toLowerCase().includes(query))
+    .sort(compareContributors);
+}
+
+function renderContributorsHeader() {
+  const row = document.createElement("tr");
+  row.append(
+    headerCell("Contributor"),
+    contributorSortHeader("Reviews", "reviewCount"),
+    contributorSortHeader("Packager", "packagerCount")
+  );
+  els.listingHead.textContent = "";
+  els.listingHead.append(row);
+}
+
+function headerCell(label) {
+  const th = document.createElement("th");
+  th.textContent = label;
+  return th;
+}
+
+function contributorSortHeader(label, field) {
+  const th = document.createElement("th");
+  th.className = "review-count-cell";
+  const active = state.contributorSort.field === field;
+  th.setAttribute("aria-sort", active ? (state.contributorSort.direction === "desc" ? "descending" : "ascending") : "none");
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = active ? "contributor-sort-button active" : "contributor-sort-button";
+  button.textContent = active ? `${label} [${state.contributorSort.direction}]` : `${label} [sort]`;
+  button.addEventListener("click", () => {
+    if (state.contributorSort.field === field) {
+      state.contributorSort.direction = state.contributorSort.direction === "desc" ? "asc" : "desc";
+    } else {
+      state.contributorSort = { field, direction: "desc" };
+    }
+    renderContributors();
+  });
+  th.append(button);
+  return th;
+}
+
+function compareContributors(a, b) {
+  const { field, direction } = state.contributorSort;
+  if (field === "reviewCount" || field === "packagerCount") {
+    const diff = a[field] - b[field];
+    if (diff !== 0) return direction === "desc" ? -diff : diff;
+  }
+  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function buildContributors() {
+  const contributors = new Map();
+  for (const review of state.manifest.reviews || []) {
+    addContributorRoles(contributors, review.reviewer, "reviewer", review.zipPath);
+    addContributorRoles(contributors, review.packager, "packager", review.zipPath);
+  }
+  return Array.from(contributors.values()).map((contributor) => ({
+    name: contributor.name,
+    reviewCount: contributor.reviewer.size,
+    packagerCount: contributor.packager.size
+  }));
+}
+
+function addContributorRoles(contributors, value, role, zipPath) {
+  for (const name of contributorNames(value)) {
+    const key = normalizeFacet(name);
+    if (!contributors.has(key)) {
+      contributors.set(key, { name, reviewer: new Set(), packager: new Set() });
+    }
+    contributors.get(key)[role].add(zipPath);
+  }
+}
+
+function contributorNames(value) {
+  return Array.from(new Set(
+    String(value || "")
+      .split(/\s*(?:\/|\\|,|;|&|\+|\s+-\s+|\band\b)\s*/i)
+      .map((name) => name.trim())
+      .filter((name) => name && !/^(?:-|n\/a|none|unknown|\?)$/i.test(name))
+  ));
+}
+
+function contributorCountCell(field, value, count) {
+  const td = document.createElement("td");
+  td.className = "review-count-cell";
+  if (!count) {
+    td.textContent = "0";
+    return td;
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "review-count-button";
+  button.textContent = String(count);
+  button.addEventListener("click", () => showReviewsForFacet(field, value, "contributor"));
+  td.append(button);
+  return td;
 }
 
 function reviewOpenCell(label, review) {
@@ -364,12 +506,16 @@ function reviewFilterCell(field, value) {
   button.type = "button";
   button.className = "review-filter-button";
   button.textContent = value;
-  button.addEventListener("click", () => {
-    state.reviewFacet = { field, value };
-    renderReviews();
-  });
+  button.addEventListener("click", () => showReviewsForFacet(field, value));
   td.append(button);
   return td;
+}
+
+function showReviewsForFacet(field, value, mode = "exact") {
+  state.reviewFacet = { field, value, mode };
+  state.currentFilter = "";
+  els.filter.value = "";
+  setArchiveView("reviews");
 }
 
 function normalizeFacet(value) {

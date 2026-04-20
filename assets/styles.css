@@ -138,7 +138,7 @@ h1 {
 }
 
 .archive-tabs {
-  grid-template-columns: repeat(2, minmax(120px, 1fr));
+  grid-template-columns: repeat(3, minmax(120px, 1fr));
 }
 
 .page-tabs button {
@@ -331,10 +331,50 @@ h1 {
   text-decoration: underline;
 }
 
+.review-count-cell {
+  text-align: center;
+}
+
+.ftp-listing .contributor-sort-button {
+  width: auto;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 8px;
+  color: var(--gold);
+  text-align: center;
+}
+
+.ftp-listing .contributor-sort-button.active {
+  border-color: var(--line);
+  background: #090a09;
+  color: #fff;
+}
+
+.ftp-listing .contributor-sort-button:hover,
+.ftp-listing .contributor-sort-button:focus-visible {
+  border-color: var(--green);
+  color: #fff;
+}
+
+.ftp-listing .review-count-button {
+  width: auto;
+  min-width: 44px;
+  border: 1px solid #34362f;
+  border-radius: 4px;
+  padding: 3px 10px;
+  background: #090a09;
+  color: var(--link);
+  text-align: center;
+  text-decoration: underline;
+}
+
 .review-filter-button:hover,
 .review-filter-button:focus-visible,
+.ftp-listing .review-count-button:hover,
+.ftp-listing .review-count-button:focus-visible,
 .review-open-button:hover,
 .review-open-button:focus-visible {
+  border-color: var(--green);
   color: #fff;
 }
 
