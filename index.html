@@ -29,9 +29,13 @@
     </aside>
 
     <section class="ftp-pane" aria-label="FTP directory">
+      <nav class="page-tabs archive-tabs" aria-label="Archive view">
+        <button type="button" data-archive-view="ftp" class="active">FTP View</button>
+        <button type="button" data-archive-view="reviews">Reviews</button>
+      </nav>
       <div class="ftp-header">
         <div>
-          <div class="pane-label">public ftp</div>
+          <div class="pane-label">archive browser</div>
           <div id="currentPath" class="current-path">/data</div>
         </div>
         <label class="filter-label">
@@ -41,7 +45,7 @@
       </div>
       <div class="listing-frame">
         <table class="ftp-listing">
-          <thead>
+          <thead id="listingHead">
             <tr>
               <th>Name</th>
               <th>Type</th>

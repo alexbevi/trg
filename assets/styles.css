@@ -132,27 +132,32 @@ h1 {
 .page-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 6px 6px 0;
   border-bottom: 1px solid var(--line);
-  background: #202018;
+  background: #11120f;
+}
+
+.archive-tabs {
+  grid-template-columns: repeat(2, minmax(120px, 1fr));
 }
 
 .page-tabs button {
   min-height: 36px;
-  border: 0;
-  border-right: 1px solid var(--line);
-  border-radius: 0;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  padding: 7px 10px;
   background: #202018;
   color: var(--paper-dim);
   font-family: var(--mono);
   text-transform: uppercase;
 }
 
-.page-tabs button:last-child {
-  border-right: 0;
-}
-
 .page-tabs button.active,
-.page-tabs button:hover {
+.page-tabs button:hover,
+.page-tabs button:focus-visible {
+  border-color: var(--line);
   background: var(--red);
   color: #fff;
 }
@@ -295,6 +300,42 @@ h1 {
   color: inherit;
   font-family: var(--mono);
   text-align: left;
+}
+
+.review-summary-row td {
+  background: #11120f;
+  color: var(--muted);
+}
+
+.review-open-button {
+  color: #ffec99;
+}
+
+.review-filter-button {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+.review-filter-button:hover,
+.review-filter-button:focus-visible,
+.review-open-button:hover,
+.review-open-button:focus-visible {
+  color: #fff;
+}
+
+.review-clear-button {
+  width: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+  background: #050604;
+  color: var(--paper);
+  font-family: var(--mono);
+}
+
+.review-clear-button:hover,
+.review-clear-button:focus-visible {
+  border-color: var(--green);
 }
 
 .dir-name {

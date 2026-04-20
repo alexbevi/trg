@@ -6,10 +6,12 @@ const els = {
   workspace: document.getElementById("workspace"),
   stats: document.getElementById("archiveStats"),
   path: document.getElementById("currentPath"),
+  listingHead: document.getElementById("listingHead"),
   listing: document.getElementById("fileListing"),
   filter: document.getElementById("fileFilter"),
   pageContent: document.getElementById("pageContent"),
   tabs: Array.from(document.querySelectorAll("[data-page]")),
+  archiveViewButtons: Array.from(document.querySelectorAll("[data-archive-view]")),
   resourceModal: document.getElementById("resourceModal"),
   resourceClose: document.getElementById("resourceClose"),
   viewerTitle: document.getElementById("viewerTitle"),
@@ -26,8 +28,10 @@ const els = {
 const state = {
   manifest: null,
   tree: null,
+  currentView: "ftp",
   currentPath: "data",
   currentFilter: "",
+  reviewFacet: null,
   zipCache: new Map(),
   blobUrls: [],
   resourceReturnFocus: null,
@@ -74,7 +78,7 @@ async function init() {
     state.manifest = await response.json();
     state.tree = buildTree(state.manifest);
     const stats = state.manifest.stats;
-    els.stats.textContent = `${stats.files} files / ${stats.trgFiles} TRG / ${stats.zipFiles} ZIP`;
+    els.stats.textContent = `${stats.files} files / ${stats.trgFiles} TRG / ${stats.zipFiles} ZIP / ${stats.reviews || 0} reviews`;
     renderDirectory("data");
   } catch (error) {
     els.stats.textContent = "Archive index unavailable";
@@ -87,12 +91,16 @@ function bindUi() {
     tab.addEventListener("click", () => selectPage(tab.dataset.page));
   });
 
+  els.archiveViewButtons.forEach((button) => {
+    button.addEventListener("click", () => setArchiveView(button.dataset.archiveView));
+  });
+
   bindResourceModal();
   bindLightbox();
 
   els.filter.addEventListener("input", () => {
     state.currentFilter = els.filter.value.trim().toLowerCase();
-    renderDirectory(state.currentPath);
+    renderCurrentView();
   });
 }
 
@@ -136,6 +144,32 @@ function clamp(value, min, max) {
 function selectPage(page) {
   els.tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.page === page));
   els.pageContent.innerHTML = pages[page] || pages.about;
+}
+
+function setArchiveView(view) {
+  state.currentView = view === "reviews" ? "reviews" : "ftp";
+  state.reviewFacet = state.currentView === "reviews" ? state.reviewFacet : null;
+  els.archiveViewButtons.forEach((button) => {
+    button.classList.toggle("active", button.dataset.archiveView === state.currentView);
+  });
+  els.filter.placeholder = state.currentView === "reviews" ? "reviewer, publisher, packager" : "quake, nfo, reader";
+  renderCurrentView();
+}
+
+function renderCurrentView() {
+  if (state.currentView === "reviews") renderReviews();
+  else renderDirectory(state.currentPath);
+}
+
+function renderListingHeader(labels) {
+  const row = document.createElement("tr");
+  for (const label of labels) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    row.append(th);
+  }
+  els.listingHead.textContent = "";
+  els.listingHead.append(row);
 }
 
 function buildTree(manifest) {
@@ -191,6 +225,7 @@ function getNode(path) {
 function renderDirectory(path) {
   state.currentPath = path;
   const node = getNode(path);
+  renderListingHeader(["Name", "Type", "Size", "Modified"]);
   els.path.textContent = `/${path}`;
   els.listing.textContent = "";
 
@@ -235,6 +270,110 @@ function renderDirectory(path) {
     fragment.append(row);
   }
   els.listing.append(fragment);
+}
+
+function renderReviews() {
+  renderListingHeader(["Game", "Publisher", "Reviewed By", "Release Date", "Packaged By", "ZIP"]);
+  els.path.textContent = state.reviewFacet ? `/reviews/${state.reviewFacet.field}:${state.reviewFacet.value}` : "/reviews";
+  els.listing.textContent = "";
+
+  const reviews = filteredReviews();
+  const summary = document.createElement("tr");
+  summary.className = "review-summary-row";
+  const summaryCell = document.createElement("td");
+  summaryCell.colSpan = 6;
+  summaryCell.append(`${reviews.length} review${reviews.length === 1 ? "" : "s"} indexed from ZIP NFO files`);
+  if (state.reviewFacet) {
+    summaryCell.append(" ");
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "review-clear-button";
+    clear.textContent = `clear ${state.reviewFacet.value}`;
+    clear.addEventListener("click", () => {
+      state.reviewFacet = null;
+      renderReviews();
+    });
+    summaryCell.append(clear);
+  }
+  summary.append(summaryCell);
+  els.listing.append(summary);
+
+  const fragment = document.createDocumentFragment();
+  for (const review of reviews) {
+    const row = document.createElement("tr");
+    row.className = "review-row";
+    row.append(
+      reviewOpenCell(review.game, review),
+      reviewFilterCell("publisher", review.publisher),
+      reviewFilterCell("reviewer", review.reviewer),
+      cell(review.releaseDate || "-"),
+      reviewFilterCell("packager", review.packager),
+      reviewOpenCell(review.zipName, review)
+    );
+    fragment.append(row);
+  }
+  els.listing.append(fragment);
+}
+
+function filteredReviews() {
+  const query = state.currentFilter;
+  return (state.manifest.reviews || [])
+    .filter((review) => {
+      if (!state.reviewFacet) return true;
+      return normalizeFacet(review[state.reviewFacet.field]) === normalizeFacet(state.reviewFacet.value);
+    })
+    .filter((review) => {
+      if (!query) return true;
+      return [
+        review.game,
+        review.nfoTitle,
+        review.publisher,
+        review.reviewer,
+        review.releaseDate,
+        review.packager,
+        review.zipName,
+        review.zipPath,
+        review.nfoEntry
+      ].join(" ").toLowerCase().includes(query);
+    });
+}
+
+function reviewOpenCell(label, review) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "review-open-button";
+  button.textContent = label || "-";
+  button.title = review.nfoTitle ? `${review.nfoTitle} from ${review.nfoEntry}` : review.nfoEntry;
+  button.addEventListener("click", () => {
+    const zipItem = findManifestFile(review.zipPath);
+    if (zipItem) loadResource(zipItem);
+  });
+  const td = document.createElement("td");
+  td.append(button);
+  return td;
+}
+
+function reviewFilterCell(field, value) {
+  const td = document.createElement("td");
+  if (!value) {
+    td.textContent = "-";
+    return td;
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "review-filter-button";
+  button.textContent = value;
+  button.addEventListener("click", () => {
+    state.reviewFacet = { field, value };
+    renderReviews();
+  });
+  td.append(button);
+  return td;
+}
+
+function normalizeFacet(value) {
+  return String(value || "").trim().toLowerCase();
 }
 
 function parentPath(path) {
