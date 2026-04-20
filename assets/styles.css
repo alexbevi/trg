@@ -611,6 +611,77 @@ h1 {
   font-size: 18px;
 }
 
+.legacy-review-heading {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #3c3e36;
+}
+
+.legacy-review-summary,
+.legacy-review-meta {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.legacy-parse-warning {
+  padding: 8px 10px;
+  border: 1px solid var(--gold);
+  background: #15130a;
+  color: var(--paper-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.legacy-review-entry {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #3c3e36;
+  background: #0b0c0a;
+}
+
+.legacy-review-entry-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.legacy-review-entry h3 {
+  margin: 0;
+  color: var(--gold);
+  font-size: 14px;
+  font-family: var(--mono);
+  text-transform: uppercase;
+}
+
+.legacy-review-entry-title span {
+  padding: 2px 6px;
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.legacy-review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.legacy-review-meta span {
+  padding: 3px 6px;
+  border: 1px solid #34362f;
+  background: #11120f;
+}
+
+.legacy-review-meta strong {
+  color: var(--paper-dim);
+}
+
 .legacy-review pre {
   margin: 0;
   padding: 10px;

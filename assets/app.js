@@ -906,30 +906,191 @@ function parseV4Trg(bytes, htmlLength) {
 }
 
 function parseLegacyTrg(bytes) {
-  let pos = 10;
-  const first = readU32(bytes, pos);
-  pos += 4;
-  let variant = "legacy-reader-1";
-  if (first === 0) {
-    variant = "legacy-reader-2-3";
-    pos += 4;
+  let header;
+  try {
+    header = parseLegacyHeader(bytes);
+  } catch (error) {
+    const fallback = parseLegacyTrgFallback(bytes, {
+      variant: "Legacy TRG",
+      title: "",
+      displayMode: null
+    });
+    fallback.parseWarning = error.message || String(error);
+    return fallback;
   }
 
-  const titleLength = bytes[pos] || 0;
-  pos += 1;
-  const title = latin1.decode(bytes.slice(pos, pos + titleLength));
-  pos += titleLength;
+  try {
+    const records = parseLegacyRecords(bytes, header.nextOffset);
+    return {
+      format: "legacy",
+      variant: header.variant,
+      title: header.title || "Untitled TRG Review",
+      displayMode: header.displayMode,
+      structured: true,
+      reviews: records.reviews,
+      reviewCount: records.reviewCount,
+      imageCount: records.images.length,
+      images: records.images
+    };
+  } catch (error) {
+    const fallback = parseLegacyTrgFallback(bytes, header);
+    fallback.parseWarning = error.message || String(error);
+    return fallback;
+  }
+}
 
+function parseLegacyHeader(bytes) {
+  const firstField = readU32(bytes, 10);
+  const shapeABlockLength = readU32(bytes, 14);
+
+  // Ghidra shows this first field is a display flag; most files use 0, a few use 1.
+  if (firstField <= 16 && isPlausibleLegacyTitleBlock(bytes, 18, shapeABlockLength)) {
+    const title = readLegacyPascalBlock(bytes, 18, shapeABlockLength);
+    return {
+      variant: "Reader 1-3 legacy shape A",
+      displayMode: firstField,
+      title: title.value,
+      nextOffset: title.nextOffset
+    };
+  }
+
+  if (isPlausibleLegacyTitleBlock(bytes, 14, firstField)) {
+    const title = readLegacyPascalBlock(bytes, 14, firstField);
+    return {
+      variant: "Legacy shape B",
+      displayMode: null,
+      title: title.value,
+      nextOffset: title.nextOffset
+    };
+  }
+
+  throw new Error("Unsupported legacy TRG header");
+}
+
+function isPlausibleLegacyTitleBlock(bytes, offset, blockLength) {
+  if (!blockLength || blockLength < 2 || blockLength > 256) return false;
+  if (offset + blockLength > bytes.length) return false;
+  const textLength = bytes[offset] || 0;
+  return textLength <= blockLength - 1;
+}
+
+function readLegacyPascalBlock(bytes, offset, blockLength) {
+  const textLength = Math.min(bytes[offset] || 0, Math.max(0, blockLength - 1));
+  const value = latin1.decode(bytes.slice(offset + 1, offset + 1 + textLength)).trim();
+  return { value, nextOffset: offset + blockLength };
+}
+
+function parseLegacyRecords(bytes, startOffset) {
+  let pos = startOffset;
+  const reviewCount = readLegacyU32(bytes, pos, "review count");
+  pos += 4;
+  if (reviewCount < 0 || reviewCount > 64) throw new Error(`Implausible legacy review count: ${reviewCount}`);
+
+  const reviews = [];
+  for (let i = 0; i < reviewCount; i++) {
+    ensureLegacyRange(bytes, pos, 100, `font record ${i + 1}`);
+    const font = parseLegacyFontRecord(bytes.slice(pos, pos + 100));
+    pos += 100;
+
+    const streamLength = readLegacyU32(bytes, pos, `review stream length ${i + 1}`);
+    pos += 4;
+    ensureLegacyRange(bytes, pos, streamLength, `review stream ${i + 1}`);
+    const stream = bytes.slice(pos, pos + streamLength);
+    pos += streamLength;
+    reviews.push(parseLegacyReviewStream(stream, font, i));
+  }
+
+  const screenshotCount = readLegacyU32(bytes, pos, "screenshot count");
+  pos += 4;
+  if (screenshotCount < 0 || screenshotCount > 256) throw new Error(`Implausible legacy screenshot count: ${screenshotCount}`);
+
+  const images = [];
+  for (let i = 0; i < screenshotCount; i++) {
+    const length = readLegacyU32(bytes, pos, `screenshot length ${i + 1}`);
+    pos += 4;
+    ensureLegacyRange(bytes, pos, length, `screenshot ${i + 1}`);
+    images.push(bytes.slice(pos, pos + length));
+    pos += length;
+  }
+
+  return { reviews, reviewCount, images, nextOffset: pos };
+}
+
+function readLegacyU32(bytes, offset, label) {
+  ensureLegacyRange(bytes, offset, 4, label);
+  return readU32(bytes, offset);
+}
+
+function ensureLegacyRange(bytes, offset, length, label) {
+  if (offset < 0 || length < 0 || offset + length > bytes.length) {
+    throw new Error(`Truncated legacy ${label}`);
+  }
+}
+
+function parseLegacyFontRecord(bytes) {
+  const fields = latin1.decode(bytes).split("\r").slice(0, 7);
+  return {
+    name: cleanLegacyFontField(fields[0]),
+    size: cleanLegacyFontField(fields[1]),
+    color: cleanLegacyFontField(fields[2]),
+    bold: fields[3] === "1",
+    underline: fields[4] === "1",
+    italic: fields[5] === "1",
+    strikeout: fields[6] === "1"
+  };
+}
+
+function cleanLegacyFontField(value = "") {
+  return value.replace(/[^\x20-\x7e]/g, "").trim();
+}
+
+function parseLegacyReviewStream(bytes, font, index) {
+  let text = latin1.decode(bytes).replace(/\0/g, "");
+  let reviewer = "";
+  let score = "";
+  let hasHiddenMetadata = false;
+  const metadata = text.match(/^\x01([^\x01\r\n]*)\x01([^\x01\r\n]*)\x01(?:\r?\n)?/);
+  if (metadata) {
+    reviewer = metadata[1].trim();
+    score = metadata[2].trim();
+    hasHiddenMetadata = true;
+    text = text.slice(metadata[0].length);
+  }
+
+  return {
+    index,
+    font,
+    reviewer,
+    score,
+    hasHiddenMetadata,
+    text: cleanLegacyReviewText(text),
+    byteLength: bytes.length
+  };
+}
+
+function cleanLegacyReviewText(value) {
+  return value
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{5,}/g, "\n\n\n")
+    .trim();
+}
+
+function parseLegacyTrgFallback(bytes, header) {
   const firstJpeg = findJpegStart(bytes);
   const textArea = firstJpeg > 0 ? bytes.slice(0, firstJpeg) : bytes;
-  const textBlocks = extractLegacyText(textArea, title);
+  const textBlocks = extractLegacyText(textArea, header.title);
   const images = scanJpegs(bytes).map(([start, end]) => bytes.slice(start, end));
 
   return {
     format: "legacy",
-    variant,
-    title: title || "Untitled TRG Review",
+    variant: `${header.variant} heuristic fallback`,
+    title: header.title || "Untitled TRG Review",
+    displayMode: header.displayMode,
+    structured: false,
     textBlocks,
+    reviewCount: textBlocks.length,
     imageCount: images.length,
     images
   };
@@ -1043,26 +1204,90 @@ function stripUnsafeAttributes(doc) {
 function renderLegacyTrg(parsed, item) {
   const urls = parsed.images.map((image) => makeBlobUrl(image, "image/jpeg"));
   setLightboxItems(urls);
-  const blocks = parsed.textBlocks.length
-    ? parsed.textBlocks.map((block) => `<pre>${escapeHtml(block)}</pre>`).join("")
-    : "<pre>No readable review text block was found before the first JPEG.</pre>";
+  const reviewContent = parsed.structured
+    ? renderLegacyReviewRecords(parsed.reviews)
+    : renderLegacyTextBlocks(parsed.textBlocks);
 
   const images = urls.length ? `<div class="image-grid" id="trgImageGrid"></div>` : "";
+  const displayMode = parsed.displayMode === null || parsed.displayMode === undefined
+    ? ""
+    : `, display flag ${parsed.displayMode}`;
+  const parseWarning = parsed.parseWarning
+    ? `<div class="legacy-parse-warning">Structured legacy parse failed: ${escapeHtml(parsed.parseWarning)}. Showing recovered text and scanned JPEGs.</div>`
+    : "";
 
   els.viewerBody.innerHTML = `
     <div class="resource-meta">
       <div>${escapeHtml(item.path)}</div>
-      <div>${parsed.variant}, ${parsed.imageCount} JPEG screenshot(s)</div>
+      <div>${escapeHtml(parsed.variant)}${displayMode}, ${parsed.reviewCount} review record(s), ${parsed.imageCount} JPEG screenshot(s)</div>
     </div>
     <article class="legacy-review">
-      <h2>${escapeHtml(parsed.title)}</h2>
-      ${blocks}
+      <header class="legacy-review-heading">
+        <h2>${escapeHtml(parsed.title)}</h2>
+        <div class="legacy-review-summary">TRG Reader 1-3 binary review stream</div>
+      </header>
+      ${parseWarning}
+      ${reviewContent}
       ${images}
     </article>
   `;
 
   const grid = document.getElementById("trgImageGrid");
   if (grid) renderLightboxImageGrid(grid, urls);
+}
+
+function renderLegacyReviewRecords(reviews = []) {
+  if (!reviews.length) return "<pre>No review records were found in the legacy TRG stream.</pre>";
+
+  return reviews.map((review) => {
+    const meta = [
+      review.reviewer ? ["Reviewer", review.reviewer] : null,
+      review.score ? ["Score", review.score] : null,
+      ["Font", formatLegacyFont(review.font)],
+      ["Style", formatLegacyStyle(review.font)],
+      ["Bytes", sizeLabel(review.byteLength)]
+    ].filter(Boolean);
+    const hidden = review.hasHiddenMetadata
+      ? `<span title="Reader 3 strips this leading SOH-delimited reviewer and score line before display.">Reader 3 metadata</span>`
+      : "";
+    const metaHtml = meta.map(([label, value]) => (
+      `<span><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</span>`
+    )).join("");
+    const body = review.text || "No readable review text was found in this record.";
+
+    return `
+      <section class="legacy-review-entry">
+        <div class="legacy-review-entry-title">
+          <h3>Review ${review.index + 1}</h3>
+          ${hidden}
+        </div>
+        <div class="legacy-review-meta">${metaHtml}</div>
+        <pre>${escapeHtml(body)}</pre>
+      </section>
+    `;
+  }).join("");
+}
+
+function renderLegacyTextBlocks(blocks = []) {
+  return blocks.length
+    ? blocks.map((block) => `<pre>${escapeHtml(block)}</pre>`).join("")
+    : "<pre>No readable review text block was found before the first JPEG.</pre>";
+}
+
+function formatLegacyFont(font = {}) {
+  const name = font.name || "unknown";
+  const size = font.size ? `${font.size} pt` : "unknown size";
+  const color = font.color ? `, color ${font.color}` : "";
+  return `${name}, ${size}${color}`;
+}
+
+function formatLegacyStyle(font = {}) {
+  const styles = [];
+  if (font.bold) styles.push("bold");
+  if (font.underline) styles.push("underline");
+  if (font.italic) styles.push("italic");
+  if (font.strikeout) styles.push("strikeout");
+  return styles.length ? styles.join(", ") : "normal";
 }
 
 function renderLightboxImageGrid(grid, urls) {
