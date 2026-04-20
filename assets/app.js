@@ -8,10 +8,10 @@ const els = {
   path: document.getElementById("currentPath"),
   listing: document.getElementById("fileListing"),
   filter: document.getElementById("fileFilter"),
-  columnSplitter: document.getElementById("columnSplitter"),
-  rowSplitter: document.getElementById("rowSplitter"),
   pageContent: document.getElementById("pageContent"),
   tabs: Array.from(document.querySelectorAll("[data-page]")),
+  resourceModal: document.getElementById("resourceModal"),
+  resourceClose: document.getElementById("resourceClose"),
   viewerTitle: document.getElementById("viewerTitle"),
   viewerBody: document.getElementById("viewerBody"),
   downloadButton: document.getElementById("downloadButton"),
@@ -30,6 +30,7 @@ const state = {
   currentFilter: "",
   zipCache: new Map(),
   blobUrls: [],
+  resourceReturnFocus: null,
   lightboxReturnFocus: null,
   lightboxItems: [],
   lightboxIndex: 0
@@ -86,12 +87,24 @@ function bindUi() {
     tab.addEventListener("click", () => selectPage(tab.dataset.page));
   });
 
-  bindSplitters();
+  bindResourceModal();
   bindLightbox();
 
   els.filter.addEventListener("input", () => {
     state.currentFilter = els.filter.value.trim().toLowerCase();
     renderDirectory(state.currentPath);
+  });
+}
+
+function bindResourceModal() {
+  els.resourceClose.addEventListener("click", closeResourceModal);
+  els.resourceModal.addEventListener("click", (event) => {
+    if (event.target === els.resourceModal) closeResourceModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && els.lightbox.hidden && !els.resourceModal.hidden) {
+      closeResourceModal();
+    }
   });
 }
 
@@ -114,102 +127,6 @@ function bindLightbox() {
       navigateLightbox(1);
     }
   });
-}
-
-function bindSplitters() {
-  setupSplitter(els.columnSplitter, {
-    axis: "x",
-    property: "--narrative-width",
-    min: 24,
-    max: 48,
-    fallback: 33,
-    pointerToPercent: (event) => {
-      const rect = els.workspace.getBoundingClientRect();
-      return ((event.clientX - rect.left) / rect.width) * 100;
-    }
-  });
-
-  setupSplitter(els.rowSplitter, {
-    axis: "y",
-    property: "--ftp-height",
-    min: 30,
-    max: 70,
-    fallback: 50,
-    pointerToPercent: (event) => {
-      const rect = els.workspace.getBoundingClientRect();
-      return ((event.clientY - rect.top) / rect.height) * 100;
-    }
-  });
-}
-
-function setupSplitter(handle, options) {
-  if (!els.workspace || !handle) return;
-
-  const setPercent = (value) => {
-    const percent = clamp(value, options.min, options.max);
-    els.workspace.style.setProperty(options.property, `${percent}%`);
-    handle.setAttribute("aria-valuemin", String(options.min));
-    handle.setAttribute("aria-valuemax", String(options.max));
-    handle.setAttribute("aria-valuenow", String(Math.round(percent)));
-    handle.setAttribute("aria-valuetext", `${Math.round(percent)}%`);
-  };
-
-  const currentPercent = () => {
-    const inline = els.workspace.style.getPropertyValue(options.property);
-    const computed = getComputedStyle(els.workspace).getPropertyValue(options.property);
-    return Number.parseFloat(inline || computed) || options.fallback;
-  };
-
-  handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    handle.classList.add("active");
-    document.body.classList.add("is-resizing");
-    handle.setPointerCapture(event.pointerId);
-
-    const move = (moveEvent) => {
-      setPercent(options.pointerToPercent(moveEvent));
-    };
-
-    const stop = () => {
-      handle.classList.remove("active");
-      document.body.classList.remove("is-resizing");
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-    };
-
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-    move(event);
-  });
-
-  handle.addEventListener("keydown", (event) => {
-    const keySteps = {
-      ArrowLeft: options.axis === "x" ? -2 : 0,
-      ArrowRight: options.axis === "x" ? 2 : 0,
-      ArrowUp: options.axis === "y" ? -2 : 0,
-      ArrowDown: options.axis === "y" ? 2 : 0
-    };
-    if (event.key === "Home") {
-      event.preventDefault();
-      setPercent(options.min);
-      return;
-    }
-    if (event.key === "End") {
-      event.preventDefault();
-      setPercent(options.max);
-      return;
-    }
-    const step = keySteps[event.key] || 0;
-    if (step !== 0) {
-      event.preventDefault();
-      setPercent(currentPercent() + step);
-    }
-  });
-
-  setPercent(currentPercent());
 }
 
 function clamp(value, min, max) {
@@ -366,6 +283,7 @@ function sizeLabel(size) {
 
 async function loadResource(item) {
   releaseBlobs();
+  openResourceModal();
   renderViewerTitle(item);
   clearDownloadLink();
   if (item.zipPath) {
@@ -394,6 +312,26 @@ async function loadResource(item) {
   } catch (error) {
     showError(error);
   }
+}
+
+function openResourceModal() {
+  if (els.resourceModal.hidden) {
+    state.resourceReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  els.resourceModal.hidden = false;
+  document.body.classList.add("resource-modal-open");
+}
+
+function closeResourceModal() {
+  if (els.resourceModal.hidden) return;
+  releaseBlobs();
+  clearDownloadLink();
+  els.resourceModal.hidden = true;
+  els.viewerTitle.textContent = "No file selected";
+  els.viewerBody.textContent = "";
+  document.body.classList.remove("resource-modal-open");
+  state.resourceReturnFocus?.focus?.();
+  state.resourceReturnFocus = null;
 }
 
 function renderViewerTitle(item) {

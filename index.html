@@ -28,8 +28,6 @@
       <section id="pageContent" class="page-content"></section>
     </aside>
 
-    <div id="columnSplitter" class="splitter splitter-vertical" role="separator" aria-label="Resize notes and archive panes" aria-orientation="vertical" tabindex="0"></div>
-
     <section class="ftp-pane" aria-label="FTP directory">
       <div class="ftp-header">
         <div>
@@ -55,28 +53,27 @@
         </table>
       </div>
     </section>
+  </main>
 
-    <div id="rowSplitter" class="splitter splitter-horizontal" role="separator" aria-label="Resize FTP and resource viewer panes" aria-orientation="horizontal" tabindex="0"></div>
-
-    <aside class="viewer-pane" aria-label="Resource viewer">
+  <div id="resourceModal" class="resource-modal" role="dialog" aria-modal="true" aria-label="Resource viewer" hidden>
+    <aside class="viewer-pane resource-window" aria-label="Resource viewer">
       <div class="viewer-header">
         <div>
           <div class="pane-label">resource viewer</div>
           <div id="viewerTitle" class="viewer-title">No file selected</div>
         </div>
-        <a id="downloadButton" class="small-button download-button" hidden>
-          <span class="download-icon" aria-hidden="true"></span>
-          <span>Download</span>
-        </a>
-      </div>
-      <div id="viewerBody" class="viewer-body">
-        <div class="empty-state">
-          <img src="assets/preview.jpg" alt="TRG review screenshot preview">
-          <p>Select a review, NFO, ZIP, or text file from the archive.</p>
+        <div class="viewer-actions">
+          <a id="downloadButton" class="small-button download-button" hidden>
+            <span class="download-icon" aria-hidden="true"></span>
+            <span>Download</span>
+          </a>
+          <button id="resourceClose" type="button" class="small-button resource-close" aria-label="Close resource viewer">X</button>
         </div>
       </div>
+      <div id="viewerBody" class="viewer-body">
+      </div>
     </aside>
-  </main>
+  </div>
 
   <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
     <div class="lightbox-toolbar">
