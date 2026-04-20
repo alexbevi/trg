@@ -18,7 +18,7 @@ Two ZIP files in the snapshot are not readable as ZIP archives: `data/Review.Arc
 
 Reader 4 introduced a new file format and is not backward compatible with earlier reviews. The Reader 4 NFO states that it supports review files as of 1999-06-06.
 
-`CreateReview.exe` confirms this layout. The v4 writer routine at `0046afc4` (`WriteV4TrgContainer`) builds an HTML document from `TRGTemplate.HTML` or `TRGTemplate1.HTML` (`TRGTemplate1.HTML` is selected when the rounded average overall rating is at least 90), writes the HTML stream length, writes the HTML bytes, writes a 16-bit screenshot count, then writes each screenshot as a length-prefixed JPEG stream.
+`CreateReview.exe` confirms this layout. The v4 writer routine at `0046afc4` (`WriteV4TrgContainer`) builds an HTML document from `TRGTemplate.HTML` or `TRGTemplate1.HTML` (`TRGTemplate1.HTML` is selected when the rounded average overall rating is at least 90), writes the HTML stream length, writes the HTML bytes, writes a 16-bit screenshot count, then writes each screenshot as a length-prefixed JPEG stream. Reader 4 confirms the same read path in `Review.exe` at `00482dc0` (`LoadV4TrgContainer`).
 
 The container layout is:
 
@@ -44,6 +44,8 @@ Example from `data/New.Reviews/The.Sims.Review-TRG/trg-sims.zip!TheSims.trg`:
 - The first JPEG begins with `ff d8 ff e0 00 10 4a 46 49 46`.
 
 Reader 4 HTML references screenshots as `Screen0.JPG`, `Screen1.JPG`, and so on. Thumbnails are referenced as `ScreenTN0.JPG`, `ScreenTN1.JPG`, and so on. The TRG file stores one JPEG per screenshot; the browser viewer maps both full-size and thumbnail references to that embedded JPEG.
+
+Reader 4 resolves image requests at `00482fc0` (`ResolveV4HtmlImageRequest`). It strips path components and the `.JPG` extension, treats `Screen<N>` as an embedded screenshot lookup, and treats `ScreenTN<N>` as the same lookup after removing `TN`. This confirms the Reader 4 thumbnail path does not use a second embedded thumbnail image.
 
 The HTML template expander at `0046a1b8` (`BuildReviewHtmlFromTemplate`) expands these markers:
 
@@ -73,6 +75,10 @@ Reader 4 HTML also references Game Over site chrome such as:
 - `../../images/sshots-new.jpg`
 
 Those assets are not present in this FTP snapshot. The browser viewer replaces missing chrome images with small labeled placeholders and preserves the actual screenshot images.
+
+Reader 4 does not read those chrome images from the `.TRG` file. For non-`Screen` image requests, it strips path components, removes hyphens from the base filename, and loads a JPEG-like resource from the reader executable's `DATA` resources. The archive preserves the `.TRG` files but does not include those extracted executable resources, so the browser viewer should continue treating them as external/missing chrome unless those resources are extracted separately.
+
+Unlike Readers 1-3, Reader 4 does not contain the `TRG Review` legacy signature string or the legacy invalid-file message. No legacy import/read path was found in the v4 reader binary.
 
 ## Legacy binary files
 
