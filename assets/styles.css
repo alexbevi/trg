@@ -278,6 +278,26 @@ body.is-resizing * {
   overflow-wrap: anywhere;
 }
 
+.breadcrumb-button {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.breadcrumb-button:hover,
+.breadcrumb-button:focus-visible {
+  color: var(--green);
+}
+
+.breadcrumb-separator {
+  color: var(--muted);
+}
+
 .filter-label {
   display: grid;
   gap: 3px;

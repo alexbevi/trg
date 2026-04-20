@@ -335,8 +335,11 @@ function sizeLabel(size) {
 
 async function loadResource(item) {
   releaseBlobs();
-  els.viewerTitle.textContent = item.entryName ? item.entryName : item.path;
+  renderViewerTitle(item);
   clearDownloadLink();
+  if (item.zipPath) {
+    setDownloadLink(item.parentZip || findManifestFile(item.zipPath));
+  }
   els.viewerBody.innerHTML = `<div class="resource-meta">Loading ${escapeHtml(item.name || item.entryName)}...</div>`;
 
   try {
@@ -362,6 +365,34 @@ async function loadResource(item) {
   }
 }
 
+function renderViewerTitle(item) {
+  els.viewerTitle.textContent = "";
+
+  if (!item.zipPath) {
+    els.viewerTitle.textContent = item.path;
+    return;
+  }
+
+  const zipItem = item.parentZip || findManifestFile(item.zipPath);
+  const zipLabel = zipItem?.name || item.zipPath.split("/").pop() || item.zipPath;
+  const zipButton = document.createElement("button");
+  zipButton.type = "button";
+  zipButton.className = "breadcrumb-button";
+  zipButton.textContent = zipLabel;
+  zipButton.addEventListener("click", () => {
+    if (zipItem) loadResource(zipItem);
+  });
+
+  const separator = document.createElement("span");
+  separator.className = "breadcrumb-separator";
+  separator.textContent = " > ";
+
+  const entry = document.createElement("span");
+  entry.textContent = item.entryName || item.name || item.path;
+
+  els.viewerTitle.append(zipButton, separator, entry);
+}
+
 function clearDownloadLink() {
   els.downloadButton.hidden = true;
   els.downloadButton.removeAttribute("href");
@@ -369,9 +400,17 @@ function clearDownloadLink() {
 }
 
 function setDownloadLink(item) {
+  if (!item?.path) {
+    clearDownloadLink();
+    return;
+  }
   els.downloadButton.href = encodePath(item.path);
   els.downloadButton.setAttribute("download", item.name || item.path.split("/").pop() || "download");
   els.downloadButton.hidden = false;
+}
+
+function findManifestFile(path) {
+  return state.manifest?.files?.find((file) => file.path === path) || null;
 }
 
 async function fetchBytes(path) {
@@ -406,6 +445,7 @@ function renderZipContents(item) {
       name: entry.filename.split("/").pop(),
       path: `${item.path}!${entry.filename}`,
       zipPath: item.path,
+      parentZip: item,
       entryName: entry.filename
     }));
     list.append(button);
