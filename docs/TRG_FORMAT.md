@@ -18,6 +18,8 @@ Two ZIP files in the snapshot are not readable as ZIP archives: `data/Review.Arc
 
 Reader 4 introduced a new file format and is not backward compatible with earlier reviews. The Reader 4 NFO states that it supports review files as of 1999-06-06.
 
+`CreateReview.exe` confirms this layout. The v4 writer routine at `0046afc4` (`WriteV4TrgContainer`) builds an HTML document from `TRGTemplate.HTML` or `TRGTemplate1.HTML` (`TRGTemplate1.HTML` is selected when the rounded average overall rating is at least 90), writes the HTML stream length, writes the HTML bytes, writes a 16-bit screenshot count, then writes each screenshot as a length-prefixed JPEG stream.
+
 The container layout is:
 
 | Offset | Type | Description |
@@ -43,6 +45,26 @@ Example from `data/New.Reviews/The.Sims.Review-TRG/trg-sims.zip!TheSims.trg`:
 
 Reader 4 HTML references screenshots as `Screen0.JPG`, `Screen1.JPG`, and so on. Thumbnails are referenced as `ScreenTN0.JPG`, `ScreenTN1.JPG`, and so on. The TRG file stores one JPEG per screenshot; the browser viewer maps both full-size and thumbnail references to that embedded JPEG.
 
+The HTML template expander at `0046a1b8` (`BuildReviewHtmlFromTemplate`) expands these markers:
+
+| Marker | Source |
+| --- | --- |
+| `%%NAME%%` | Reviewer name. |
+| `%%REV_SYS%%` | Reviewer system. |
+| `%%REV_EMAIL%%` | Reviewer email. |
+| `%%GRAPHICS_RATING%%` | Graphics score. |
+| `%%SOUND_RATING%%` | Sound score. |
+| `%%GAMEPLAY_RATING%%` | Gameplay score. |
+| `%%FUNFACTOR_RATING%%` | Fun factor score. |
+| `%%MULTIPLAYER_RATING%%` | Multiplayer score. |
+| `%%OVERALL_RATING%%` | Overall score. |
+| `%%TOTAL_RATING%%` | Total/average score text. |
+| `%%REVIEW%%` | Review text lines. |
+| `%%SHOTNAME%%` | `Screen` plus screenshot index. |
+| `%%SHOTNAME_THUMBNAIL%%` | `ScreenTN` plus screenshot index. |
+
+The creator also has an HTML-only export path at `00469cd4` (`ExportReviewHtml`). That path copies each screenshot to an `HTML\` folder as `Screen<N>.JPG`, writes thumbnails as `ScreenTN<N>.JPG`, and saves the expanded document as `index.html`.
+
 Reader 4 HTML also references Game Over site chrome such as:
 
 - `../../images/gamereview-head.jpg`
@@ -65,12 +87,12 @@ There are two observed header shapes in this snapshot.
 
 ### Legacy shape A
 
-Observed in 532 files.
+Observed in 532 files. `CreateReview.exe` writes this shape in the legacy writer routine at `00468cb8` (`WriteLegacyTrgContainer`).
 
 | Offset | Type | Description |
 | --- | --- | --- |
 | `0x00` | 10 bytes | ASCII `TRG Review`. |
-| `0x0a` | `uint32le` | Zero. This appears to be a later legacy marker or reserved field. |
+| `0x0a` | `uint32le` | Zero marker or reserved field. |
 | `0x0e` | `uint32le` | Title block length, normally one more than the title text length. |
 | `0x12` | byte | Title text length. |
 | `0x13` | bytes | Title text. |
@@ -89,7 +111,7 @@ Example from `QUAKE2.TRG`:
 
 ### Legacy shape B
 
-Observed in 14 files.
+Observed in 14 files. The v4 creator's legacy importer at `0046b830` (`ImportLegacyTrgFile`) expects this shape when converting older reviews: after the signature it discards four bytes as the title block length, then reads the title as a Delphi short string.
 
 | Offset | Type | Description |
 | --- | --- | --- |
@@ -111,11 +133,36 @@ Example from `WAR3.TRG`:
 
 ## Legacy payload observations
 
-After the title, legacy files store Delphi/VCL-era data. The complete structure has not been fully recovered, but the archive gives consistent landmarks:
+After the title, legacy files store Delphi/VCL-era data. `CreateReview.exe` gives a clearer structure for the shape A writer and the shape B importer:
 
-- A small integer follows the title. Depending on file generation it appears to represent either a review/styled-block count or another record count.
-- Font/style records appear as readable runs such as `Arial\r10\r-13\r0\r0\r0\r0\r` or `MS Sans Serif\r10\r-13\r0\r0\r0\r0\r`.
-- Review text is stored before the first JPEG as mostly plain text with CRLF line endings, broken by binary style records.
+| Field | Type | Description |
+| --- | --- | --- |
+| Review count | `uint32le` | Number of review records. |
+| Review font/style record | 100 bytes per review | Fixed-size CR-delimited font record. |
+| Review stream length | `uint32le` | Length of the following review text stream. |
+| Review stream | bytes | Rendered review text plus score lines. |
+| Screenshot count | `uint32le` | Number of screenshot records. |
+| Screenshot length | `uint32le` per screenshot | Length of the following JPEG stream. |
+| Screenshot stream | bytes | JPEG bytes. |
+
+The 100-byte review font/style record is generated at `00468afc` (`SerializeLegacyFontRecord`). It serializes seven CR-delimited values and pads/truncates the result to 100 bytes:
+
+1. Font name.
+2. Font size.
+3. Font color.
+4. Bold flag.
+5. Underline flag.
+6. Italic flag.
+7. Strikeout flag.
+
+That matches visible archive fragments such as `Arial\r10\r-13\r0\r0\r0\r0\r` and `MS Sans Serif\r10\r-13\r0\r0\r0\r0\r`.
+
+The legacy importer splits that 100-byte field with `0x0d` delimiters (`PopLegacyCrDelimitedField` at `0046b3c0`), then loads the length-prefixed review stream and length-prefixed screenshots. The screenshot importer at `0046b680` (`ImportLegacyTrgScreenshots`) reads a 32-bit count, then repeats `uint32le jpeg_length` plus JPEG data.
+
+The complete in-memory review stream format has not been fully recovered, but the creator and archive give consistent landmarks:
+
+- The 32-bit integer after the title is the review count for the writer/importer paths inspected so far.
+- Review stream data is stored before the first JPEG as mostly plain text with CRLF line endings, rating lines, and occasional control/styling bytes.
 - JPEG screenshots are embedded as raw JPEG streams. They can be recovered by scanning for `ff d8 ff` start markers and `ff d9` end markers.
 
 The static viewer uses this conservative recovery strategy for legacy files:

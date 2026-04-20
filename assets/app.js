@@ -50,10 +50,9 @@ const pages = {
     <p>Replace this panel with your Game Over Online notes, memories, and publication context.</p>
   `,
   format: `
-    <h2>TRG Files</h2>
-    <p>Reader 4 review files store an HTML document followed by JPEG screenshots. Earlier readers use a binary Delphi-era layout with a TRG Review signature, styled review text, and embedded JPEGs.</p>
-    <p>The browser viewer renders Reader 4 files from their embedded HTML. Legacy files are shown with extracted title, readable text blocks, and screenshots.</p>
-    <p><a href="docs/TRG_FORMAT.md">Read the format notes</a></p>
+    <div id="formatMarkdown" class="markdown-content">
+      <p>Loading TRG format notes...</p>
+    </div>
   `,
   tools: `
     <h2>Creation Tools</h2>
@@ -145,6 +144,138 @@ function clamp(value, min, max) {
 function selectPage(page) {
   els.tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.page === page));
   els.pageContent.innerHTML = pages[page] || pages.about;
+  if (page === "format") renderMarkdownDocument("docs/TRG_FORMAT.md", "formatMarkdown");
+}
+
+async function renderMarkdownDocument(path, targetId) {
+  const target = document.getElementById(targetId);
+  if (!target) return;
+
+  try {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Unable to load ${path}`);
+    target.innerHTML = markdownToHtml(await response.text());
+  } catch (error) {
+    target.innerHTML = `<div class="error-box">${escapeHtml(error.message || error)}</div>`;
+  }
+}
+
+function markdownToHtml(markdown) {
+  const lines = markdown.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const blocks = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim();
+      const code = [];
+      index += 1;
+      while (index < lines.length && !lines[index].startsWith("```")) {
+        code.push(lines[index]);
+        index += 1;
+      }
+      index += 1;
+      blocks.push(`<pre><code class="language-${escapeHtml(language || "text")}">${escapeHtml(code.join("\n"))}</code></pre>`);
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      const level = Math.min(heading[1].length + 1, 5);
+      blocks.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
+      index += 1;
+      continue;
+    }
+
+    if (isMarkdownTable(lines, index)) {
+      const tableLines = [];
+      while (index < lines.length && /^\s*\|.*\|\s*$/.test(lines[index])) {
+        tableLines.push(lines[index]);
+        index += 1;
+      }
+      blocks.push(renderMarkdownTable(tableLines));
+      continue;
+    }
+
+    const unordered = line.match(/^\s*-\s+(.+)$/);
+    if (unordered) {
+      const items = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^\s*-\s+(.+)$/);
+        if (!match) break;
+        items.push(`<li>${renderInlineMarkdown(match[1])}</li>`);
+        index += 1;
+      }
+      blocks.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+
+    const ordered = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (ordered) {
+      const items = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^\s*\d+\.\s+(.+)$/);
+        if (!match) break;
+        items.push(`<li>${renderInlineMarkdown(match[1])}</li>`);
+        index += 1;
+      }
+      blocks.push(`<ol>${items.join("")}</ol>`);
+      continue;
+    }
+
+    const paragraph = [];
+    while (
+      index < lines.length &&
+      lines[index].trim() &&
+      !lines[index].startsWith("```") &&
+      !/^(#{1,4})\s+/.test(lines[index]) &&
+      !/^\s*(?:-|\d+\.)\s+/.test(lines[index]) &&
+      !isMarkdownTable(lines, index)
+    ) {
+      paragraph.push(lines[index].trim());
+      index += 1;
+    }
+    blocks.push(`<p>${renderInlineMarkdown(paragraph.join(" "))}</p>`);
+  }
+
+  return blocks.join("\n");
+}
+
+function isMarkdownTable(lines, index) {
+  return Boolean(
+    lines[index] &&
+    lines[index + 1] &&
+    /^\s*\|.*\|\s*$/.test(lines[index]) &&
+    /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index + 1])
+  );
+}
+
+function renderMarkdownTable(lines) {
+  const [headerLine, , ...bodyLines] = lines;
+  const headers = splitMarkdownTableRow(headerLine);
+  const rows = bodyLines.map(splitMarkdownTableRow);
+  return `
+    <table>
+      <thead><tr>${headers.map((cell) => `<th>${renderInlineMarkdown(cell)}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${renderInlineMarkdown(cell)}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table>
+  `;
+}
+
+function splitMarkdownTableRow(line) {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+}
+
+function renderInlineMarkdown(value) {
+  return escapeHtml(value)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, label, href) => `<a href="${escapeHtml(href)}">${label}</a>`);
 }
 
 function setArchiveView(view) {
