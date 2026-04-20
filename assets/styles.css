@@ -120,22 +120,21 @@ h1 {
 .ftp-pane {
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--line);
-  background: rgba(16, 17, 15, 0.96);
-  box-shadow: 0 4px 18px var(--shadow);
+  background: transparent;
 }
 
 .site-pane {
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .page-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
-  padding: 6px 6px 0;
-  border-bottom: 1px solid var(--line);
-  background: #11120f;
+  padding: 0;
+  background: transparent;
 }
 
 .archive-tabs {
@@ -163,7 +162,14 @@ h1 {
 }
 
 .page-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-top: 0;
   padding: 14px;
+  background: rgba(16, 17, 15, 0.96);
+  box-shadow: 0 4px 18px var(--shadow);
   line-height: 1.55;
 }
 
@@ -204,6 +210,10 @@ h1 {
   padding: 9px 10px;
   border-bottom: 1px solid var(--line);
   background: #202018;
+}
+
+.ftp-header {
+  border: 1px solid var(--line);
 }
 
 .current-path,
@@ -254,6 +264,11 @@ h1 {
 
 .listing-frame {
   min-height: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-top: 0;
+  background: rgba(16, 17, 15, 0.96);
+  box-shadow: 0 4px 18px var(--shadow);
   overflow: auto;
 }
 
