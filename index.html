@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TRG FTP Archive</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <div class="kicker">game-over.net mirror</div>
+      <h1>The Reviewer's Guild FTP Archive</h1>
+    </div>
+    <div class="status-line" id="archiveStats">Loading archive index...</div>
+  </header>
+
+  <main class="workspace" aria-label="TRG preservation workspace">
+    <aside class="site-pane" aria-label="Project notes">
+      <nav class="page-tabs" aria-label="Archive pages">
+        <button type="button" data-page="about" class="active">TRG</button>
+        <button type="button" data-page="format">Format</button>
+        <button type="button" data-page="tools">Tools</button>
+        <button type="button" data-page="credits">Credits</button>
+      </nav>
+      <section id="pageContent" class="page-content"></section>
+    </aside>
+
+    <section class="ftp-pane" aria-label="FTP directory">
+      <div class="ftp-header">
+        <div>
+          <div class="pane-label">public ftp</div>
+          <div id="currentPath" class="current-path">/data</div>
+        </div>
+        <label class="filter-label">
+          <span>filter</span>
+          <input id="fileFilter" type="search" autocomplete="off" spellcheck="false" placeholder="quake, nfo, reader">
+        </label>
+      </div>
+      <div class="listing-frame">
+        <table class="ftp-listing">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Size</th>
+              <th>Modified</th>
+            </tr>
+          </thead>
+          <tbody id="fileListing"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside class="viewer-pane" aria-label="Resource viewer">
+      <div class="viewer-header">
+        <div>
+          <div class="pane-label">resource viewer</div>
+          <div id="viewerTitle" class="viewer-title">No file selected</div>
+        </div>
+        <button id="downloadButton" type="button" class="small-button" hidden>open raw</button>
+      </div>
+      <div id="viewerBody" class="viewer-body">
+        <div class="empty-state">
+          <img src="assets/preview.jpg" alt="TRG review screenshot preview">
+          <p>Select a review, NFO, ZIP, or text file from the archive.</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="assets/app.js"></script>
+</body>
+</html>

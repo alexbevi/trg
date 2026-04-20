@@ -1,0 +1,21 @@
+³  *TRG Public Review Distribution Site  ³
+³  ________________________________      ³
+³%%\___   ___/__       /__   _____/%%%%%%³
+³%%%%%/   \%%%/   |\__/%%/   \__/\%%%%%%%³
+³%%%_/     \_/    |%%%%_/         \%%%%%%³
+³%%%\_______)_____|%%%%\___________)gd!%%³
+³%*--*--*--The Reviewer's Guild--*--*--*%³
+³%%%                                   %%³
+[%Date][%Time]
+Welcome %Name from %IP. You are currently
+visitor #%U24h to grace Game-Over.net's public review archive today.
+
+You are user %UNow of %MaxUsers logged in
+
+           [ www.Game-Over.net ]
+         Game of the Year for 1999
+                [ Feature ]
+
+E:   Lothian@Game-Over.net
+WWW: http://www.Game-Over.net/
+IRC: #TRG (EFnet)
