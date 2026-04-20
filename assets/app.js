@@ -14,7 +14,13 @@ const els = {
   tabs: Array.from(document.querySelectorAll("[data-page]")),
   viewerTitle: document.getElementById("viewerTitle"),
   viewerBody: document.getElementById("viewerBody"),
-  downloadButton: document.getElementById("downloadButton")
+  downloadButton: document.getElementById("downloadButton"),
+  lightbox: document.getElementById("lightbox"),
+  lightboxImage: document.getElementById("lightboxImage"),
+  lightboxCaption: document.getElementById("lightboxCaption"),
+  lightboxClose: document.getElementById("lightboxClose"),
+  lightboxPrev: document.getElementById("lightboxPrev"),
+  lightboxNext: document.getElementById("lightboxNext")
 };
 
 const state = {
@@ -23,7 +29,10 @@ const state = {
   currentPath: "data",
   currentFilter: "",
   zipCache: new Map(),
-  blobUrls: []
+  blobUrls: [],
+  lightboxReturnFocus: null,
+  lightboxItems: [],
+  lightboxIndex: 0
 };
 
 const pages = {
@@ -78,10 +87,32 @@ function bindUi() {
   });
 
   bindSplitters();
+  bindLightbox();
 
   els.filter.addEventListener("input", () => {
     state.currentFilter = els.filter.value.trim().toLowerCase();
     renderDirectory(state.currentPath);
+  });
+}
+
+function bindLightbox() {
+  els.lightboxClose.addEventListener("click", closeLightbox);
+  els.lightboxPrev.addEventListener("click", () => navigateLightbox(-1));
+  els.lightboxNext.addEventListener("click", () => navigateLightbox(1));
+  els.lightbox.addEventListener("click", (event) => {
+    if (event.target === els.lightbox) closeLightbox();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (els.lightbox.hidden) return;
+    if (event.key === "Escape") closeLightbox();
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      navigateLightbox(-1);
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      navigateLightbox(1);
+    }
   });
 }
 
@@ -545,6 +576,7 @@ function parseLegacyTrg(bytes) {
 
 function renderV4Trg(parsed, item) {
   const urls = parsed.images.map((image) => makeBlobUrl(image, "image/jpeg"));
+  setLightboxItems(urls);
   const doc = new DOMParser().parseFromString(parsed.html, "text/html");
   doc.querySelectorAll("script,noscript").forEach((node) => node.remove());
   stripUnsafeAttributes(doc);
@@ -553,9 +585,11 @@ function renderV4Trg(parsed, item) {
     const src = img.getAttribute("src") || "";
     const match = src.match(/(?:^|\/)Screen(?:TN)?(\d+)\.jpe?g$/i);
     if (match) {
-      const url = urls[Number(match[1])];
+      const index = Number(match[1]);
+      const url = urls[index];
       if (url) {
         img.src = url;
+        img.dataset.lightboxIndex = String(index);
         img.removeAttribute("width");
         img.removeAttribute("height");
       }
@@ -570,10 +604,12 @@ function renderV4Trg(parsed, item) {
   for (const link of Array.from(doc.links)) {
     const href = link.getAttribute("href") || "";
     const match = href.match(/(?:^|\/)Screen(\d+)\.jpe?g$/i);
-    if (match && urls[Number(match[1])]) {
-      link.href = urls[Number(match[1])];
-      link.target = "_blank";
-      link.rel = "noopener";
+    const index = match ? Number(match[1]) : -1;
+    if (match && urls[index]) {
+      link.href = "#";
+      link.dataset.lightboxIndex = String(index);
+      link.removeAttribute("target");
+      link.removeAttribute("rel");
     } else if (/^https?:|^mailto:/i.test(href)) {
       link.target = "_blank";
       link.rel = "noopener";
@@ -588,6 +624,7 @@ function renderV4Trg(parsed, item) {
     img { max-width:100%; height:auto; }
     table { max-width:100%; }
     a { color:#6eb7ff; }
+    img[data-lightbox-index], a[data-lightbox-index] { cursor: zoom-in; }
   `;
   doc.head.append(style);
 
@@ -600,7 +637,33 @@ function renderV4Trg(parsed, item) {
   const frame = document.createElement("iframe");
   frame.className = "review-frame";
   frame.srcdoc = `<!doctype html>${doc.documentElement.outerHTML}`;
+  frame.addEventListener("load", () => bindFrameLightbox(frame));
   els.viewerBody.append(frame);
+}
+
+function bindFrameLightbox(frame) {
+  const doc = frame.contentDocument;
+  if (!doc) return;
+
+  doc.addEventListener("click", (event) => {
+    const target = event.target.closest?.("[data-lightbox-index]");
+    if (!target) return;
+
+    event.preventDefault();
+    openLightbox(Number(target.dataset.lightboxIndex));
+  });
+
+  doc.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !els.lightbox.hidden) closeLightbox();
+    if (event.key === "ArrowLeft" && !els.lightbox.hidden) {
+      event.preventDefault();
+      navigateLightbox(-1);
+    }
+    if (event.key === "ArrowRight" && !els.lightbox.hidden) {
+      event.preventDefault();
+      navigateLightbox(1);
+    }
+  });
 }
 
 function stripUnsafeAttributes(doc) {
@@ -618,13 +681,12 @@ function stripUnsafeAttributes(doc) {
 
 function renderLegacyTrg(parsed, item) {
   const urls = parsed.images.map((image) => makeBlobUrl(image, "image/jpeg"));
+  setLightboxItems(urls);
   const blocks = parsed.textBlocks.length
     ? parsed.textBlocks.map((block) => `<pre>${escapeHtml(block)}</pre>`).join("")
     : "<pre>No readable review text block was found before the first JPEG.</pre>";
 
-  const images = urls.length
-    ? `<div class="image-grid">${urls.map((url, index) => `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="Screenshot ${index + 1}"></a>`).join("")}</div>`
-    : "";
+  const images = urls.length ? `<div class="image-grid" id="trgImageGrid"></div>` : "";
 
   els.viewerBody.innerHTML = `
     <div class="resource-meta">
@@ -637,6 +699,79 @@ function renderLegacyTrg(parsed, item) {
       ${images}
     </article>
   `;
+
+  const grid = document.getElementById("trgImageGrid");
+  if (grid) renderLightboxImageGrid(grid, urls);
+}
+
+function renderLightboxImageGrid(grid, urls) {
+  urls.forEach((url, index) => {
+    const button = document.createElement("button");
+    const label = lightboxCaption(index);
+    button.type = "button";
+    button.className = "image-button";
+    button.setAttribute("aria-label", `Open ${label}`);
+    button.addEventListener("click", () => openLightbox(index));
+
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = label;
+    button.append(image);
+    grid.append(button);
+  });
+}
+
+function setLightboxItems(urls) {
+  state.lightboxItems = urls.map((url, index) => ({
+    url,
+    caption: lightboxCaption(index, urls.length)
+  }));
+  state.lightboxIndex = 0;
+}
+
+function lightboxCaption(index, count = state.lightboxItems.length || 0) {
+  return count > 1 ? `Screenshot ${index + 1} of ${count}` : `Screenshot ${index + 1}`;
+}
+
+function openLightbox(index) {
+  if (!state.lightboxItems.length) return;
+  const numericIndex = Number.isFinite(index) ? index : 0;
+  state.lightboxIndex = clamp(numericIndex, 0, state.lightboxItems.length - 1);
+  state.lightboxReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  updateLightboxImage();
+  els.lightbox.hidden = false;
+  document.body.classList.add("lightbox-open");
+  (state.lightboxItems.length > 1 ? els.lightboxNext : els.lightboxClose).focus();
+}
+
+function updateLightboxImage() {
+  const item = state.lightboxItems[state.lightboxIndex];
+  if (!item) return;
+
+  els.lightboxImage.src = item.url;
+  els.lightboxImage.alt = item.caption;
+  els.lightboxCaption.textContent = item.caption;
+  const multiple = state.lightboxItems.length > 1;
+  els.lightboxPrev.hidden = !multiple;
+  els.lightboxNext.hidden = !multiple;
+}
+
+function navigateLightbox(delta) {
+  if (els.lightbox.hidden || state.lightboxItems.length < 2) return;
+  const count = state.lightboxItems.length;
+  state.lightboxIndex = (state.lightboxIndex + delta + count) % count;
+  updateLightboxImage();
+}
+
+function closeLightbox() {
+  if (els.lightbox.hidden) return;
+  els.lightbox.hidden = true;
+  els.lightboxImage.removeAttribute("src");
+  els.lightboxImage.alt = "";
+  els.lightboxCaption.textContent = "";
+  document.body.classList.remove("lightbox-open");
+  state.lightboxReturnFocus?.focus?.();
+  state.lightboxReturnFocus = null;
 }
 
 function extractLegacyText(bytes, title) {
@@ -777,6 +912,9 @@ function makeBlobUrl(bytes, type) {
 }
 
 function releaseBlobs() {
+  closeLightbox();
+  state.lightboxItems = [];
+  state.lightboxIndex = 0;
   for (const url of state.blobUrls) URL.revokeObjectURL(url);
   state.blobUrls = [];
 }

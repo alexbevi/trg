@@ -505,10 +505,19 @@ body.is-resizing * {
   gap: 8px;
 }
 
-.image-grid a {
+.image-button {
+  width: 100%;
   display: block;
   border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 0;
   background: #050604;
+  overflow: hidden;
+}
+
+.image-button:hover,
+.image-button:focus-visible {
+  border-color: var(--green);
 }
 
 .image-grid img {
@@ -554,6 +563,90 @@ body.is-resizing * {
   font-family: var(--mono);
 }
 
+.lightbox[hidden] {
+  display: none;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.88);
+}
+
+.lightbox-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.lightbox-stage {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.lightbox-close,
+.lightbox-nav {
+  justify-self: end;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 12px;
+  background: #050604;
+  color: var(--paper);
+  font-family: var(--mono);
+}
+
+.lightbox-close:hover,
+.lightbox-close:focus-visible,
+.lightbox-nav:hover,
+.lightbox-nav:focus-visible {
+  border-color: var(--green);
+}
+
+.lightbox-nav {
+  min-width: 70px;
+  min-height: 44px;
+}
+
+.lightbox-nav[hidden] {
+  display: none;
+}
+
+.lightbox-frame {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+  place-items: center;
+  margin: 0;
+}
+
+.lightbox-frame img {
+  max-width: min(100%, 1280px);
+  max-height: 100%;
+  border: 1px solid var(--line);
+  background: #000;
+  object-fit: contain;
+}
+
+.lightbox-frame figcaption {
+  color: var(--paper-dim);
+  font-family: var(--mono);
+}
+
+body.lightbox-open {
+  overflow: hidden;
+}
+
 @media (max-width: 1120px) {
   .topbar {
     align-items: flex-start;
@@ -597,6 +690,25 @@ body.is-resizing * {
 }
 
 @media (max-width: 760px) {
+  .lightbox-stage {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .lightbox-frame {
+    grid-column: 1 / span 2;
+    grid-row: 1;
+  }
+
+  .lightbox-prev {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .lightbox-next {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
   .status-line {
     max-width: none;
     text-align: left;

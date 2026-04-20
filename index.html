@@ -78,6 +78,20 @@
     </aside>
   </main>
 
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
+    <div class="lightbox-toolbar">
+      <button id="lightboxClose" type="button" class="lightbox-close">Close</button>
+    </div>
+    <div class="lightbox-stage">
+      <button id="lightboxPrev" type="button" class="lightbox-nav lightbox-prev">Prev</button>
+      <figure class="lightbox-frame">
+        <img id="lightboxImage" alt="">
+        <figcaption id="lightboxCaption"></figcaption>
+      </figure>
+      <button id="lightboxNext" type="button" class="lightbox-nav lightbox-next">Next</button>
+    </div>
+  </div>
+
   <script type="module" src="assets/app.js"></script>
 </body>
 </html>
