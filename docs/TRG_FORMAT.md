@@ -87,7 +87,7 @@ There are two observed header shapes in this snapshot.
 
 ### Legacy shape A
 
-Observed in 532 files. `CreateReview.exe` writes this shape in the legacy writer routine at `00468cb8` (`WriteLegacyTrgContainer`), and Reader 3 reads this shape in `Review.exe` at `00447704` (`LoadLegacyTrgFile`).
+Observed in 532 files. `CreateReview.exe` writes this shape in the legacy writer routine at `00468cb8` (`WriteLegacyTrgContainer`). Reader 2 reads it in `REVIEW.EXE` at `00442f68` (`LoadLegacyTrgFile`), and Reader 3 reads it in `Review.exe` at `00447704` (`LoadLegacyTrgFile`).
 
 | Offset | Type | Description |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ Observed in 532 files. `CreateReview.exe` writes this shape in the legacy writer
 | `0x12` | byte | Title text length. |
 | `0x13` | bytes | Title text. |
 
-Reader 3 validates the signature, consumes the four-byte zero/reserved field, then calls `ReadLegacyTrgTitleBlock` at `00446e3c`. That title reader consumes a 32-bit block length and then reads that many bytes into a Delphi short-string buffer. There is no fallback in the Reader 3 loader for shape B.
+Readers 2 and 3 validate the signature, consume the four-byte zero/reserved field, then call their title block readers. Reader 2's title reader is at `00442a5c`; Reader 3's title reader is at `00446e3c`. Both consume a 32-bit block length and then read that many bytes into a Delphi short-string buffer. There is no fallback in either loader for shape B.
 
 Example from `QUAKE2.TRG`:
 
@@ -113,7 +113,7 @@ Example from `QUAKE2.TRG`:
 
 ### Legacy shape B
 
-Observed in 14 files. The v4 creator's legacy importer at `0046b830` (`ImportLegacyTrgFile`) expects this shape when converting older reviews: after the signature it discards four bytes as the title block length, then reads the title as a Delphi short string. Reader 3 does not appear to read this shape.
+Observed in 14 files. The v4 creator's legacy importer at `0046b830` (`ImportLegacyTrgFile`) expects this shape when converting older reviews: after the signature it discards four bytes as the title block length, then reads the title as a Delphi short string. Readers 2 and 3 do not appear to read this shape.
 
 | Offset | Type | Description |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Example from `WAR3.TRG`:
 
 ## Legacy payload observations
 
-After the title, legacy files store Delphi/VCL-era data. `CreateReview.exe` gives a clearer structure for the shape A writer and the shape B importer, and Reader 3 confirms the shape A read path:
+After the title, legacy files store Delphi/VCL-era data. `CreateReview.exe` gives a clearer structure for the shape A writer and the shape B importer, and Readers 2 and 3 confirm the shape A read path:
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -161,16 +161,27 @@ That matches visible archive fragments such as `Arial\r10\r-13\r0\r0\r0\r0\r` an
 
 The legacy importer splits that 100-byte field with `0x0d` delimiters (`PopLegacyCrDelimitedField` at `0046b3c0`), then loads the length-prefixed review stream and length-prefixed screenshots. The screenshot importer at `0046b680` (`ImportLegacyTrgScreenshots`) reads a 32-bit count, then repeats `uint32le jpeg_length` plus JPEG data.
 
-Reader 3 has the same payload structure for shape A. `ImportLegacyTrgReviews` at `00446f90` reads a 32-bit review count, then repeats a 100-byte font/style record, a 32-bit review stream length, and that many review stream bytes. The font/style fields are split by `0x0d` at `00446ed8` (`PopLegacyCrDelimitedFontField`), and the four style flags use masks `1`, `4`, `2`, and `8`, matching the creator's serialized order.
+Reader 2 and Reader 3 have the same payload structure for shape A. Reader 2's `ImportLegacyTrgReviews` at `00442bb0` and Reader 3's `ImportLegacyTrgReviews` at `00446f90` read a 32-bit review count, then repeat a 100-byte font/style record, a 32-bit review stream length, and that many review stream bytes. Reader 2 splits the font/style fields at `00442af8`; Reader 3 splits them at `00446ed8`. In both readers, the fields are split by `0x0d` and the four style flags use masks `1`, `4`, `2`, and `8`, matching the creator's serialized order.
 
-Reader 3's screenshot routine at `004474a4` (`ImportLegacyTrgScreenshots`) reads a 32-bit screenshot count, then repeats `uint32le jpeg_length` plus JPEG data. The reader loads each JPEG into an image object and uses the decoded dimensions for display, so the file does not need separate width or height fields.
+Reader 2's screenshot routine at `00442e3c` and Reader 3's screenshot routine at `004474a4` read a 32-bit screenshot count, then repeat `uint32le jpeg_length` plus JPEG data. Both readers load each JPEG into an image object and use the decoded dimensions for display, so the file does not need separate width or height fields.
 
 The complete in-memory review stream format has not been fully recovered, but the creator and archive give consistent landmarks:
 
 - The 32-bit integer after the title is the review count for the writer/importer paths inspected so far.
 - Review stream data is stored before the first JPEG as mostly plain text with CRLF line endings, rating lines, and occasional control/styling bytes.
-- Reader 3 treats a first review line beginning with byte `0x01` as a metadata prefix rather than visible review text. It splits that prefix on `0x01` delimiters to populate reviewer labels, then removes the metadata line from the rich text view. This likely explains why some legacy streams carry reviewer details without showing that prefix in the reader UI.
+- Reader 3 treats a first review line beginning with byte `0x01` as a metadata prefix rather than visible review text. It splits that prefix on `0x01` delimiters to populate reviewer labels, then removes the metadata line from the rich text view. Reader 2 does not contain the corresponding `Reviewed by:` string or metadata extraction path and appears to show the review stream directly.
 - JPEG screenshots are embedded as raw JPEG streams. They can be recovered by scanning for `ff d8 ff` start markers and `ff d9` end markers.
+
+## Reader 2 vs Reader 3
+
+The v2 and v3 readers do not expose a reliable file-level version marker. Both identify files with the same `TRG Review` signature and both read legacy shape A. Their core file fields are the same: the zero/reserved dword, title block, review count, repeated 100-byte font/style records, length-prefixed review streams, screenshot count, and length-prefixed JPEG streams.
+
+The meaningful difference found so far is in post-load UI metadata:
+
+- Reader 2 appends 16-byte in-memory display records and does not parse hidden reviewer metadata from the review text stream.
+- Reader 3 appends larger 80-byte in-memory display records and parses an optional `0x01`-delimited metadata prefix from the first review text line. It stores that data for reviewer/screenshot labels and removes the prefix from the visible rich text.
+
+That means `.TRG` files generally cannot be cleanly divided into "Reader 2" and "Reader 3" files from the container header alone. A hidden leading `0x01` metadata prefix is a useful hint that a legacy file was intended for, or at least benefits from, Reader 3 behavior, but absence of that prefix does not prove a file is Reader 2-only. In this snapshot, 423 of the 532 shape A files have a first review stream beginning with `0x01`, so the hint is common but still not a formal version field.
 
 The static viewer uses this conservative recovery strategy for legacy files:
 
@@ -186,7 +197,7 @@ Use these checks in order:
 
 1. If bytes `0..3` form a plausible little-endian length and bytes `4..9` are `<html>`, parse as Reader 4.
 2. If bytes `0..9` are `TRG Review`, parse as legacy.
-3. For legacy files, if the 32-bit value at `0x0a` is zero and the 32-bit value at `0x0e` is a plausible short-string block length, treat it as Reader 3 / legacy shape A.
+3. For legacy files, if the 32-bit value at `0x0a` is zero and the 32-bit value at `0x0e` is a plausible short-string block length, treat it as Reader 2/3 legacy shape A.
 4. Otherwise, if the 32-bit value at `0x0a` is a plausible short-string block length and byte `0x0e` is normally one less than that value, treat it as legacy shape B.
 5. Otherwise, treat the file as unknown.
 
