@@ -3,10 +3,13 @@ const latin1 = new TextDecoder("windows-1252");
 const utf8 = new TextDecoder("utf-8");
 
 const els = {
+  workspace: document.getElementById("workspace"),
   stats: document.getElementById("archiveStats"),
   path: document.getElementById("currentPath"),
   listing: document.getElementById("fileListing"),
   filter: document.getElementById("fileFilter"),
+  columnSplitter: document.getElementById("columnSplitter"),
+  rowSplitter: document.getElementById("rowSplitter"),
   pageContent: document.getElementById("pageContent"),
   tabs: Array.from(document.querySelectorAll("[data-page]")),
   viewerTitle: document.getElementById("viewerTitle"),
@@ -59,7 +62,7 @@ async function init() {
     const response = await fetch(manifestUrl);
     if (!response.ok) throw new Error(`Unable to load ${manifestUrl}`);
     state.manifest = await response.json();
-    state.tree = buildTree(state.manifest.files);
+    state.tree = buildTree(state.manifest);
     const stats = state.manifest.stats;
     els.stats.textContent = `${stats.files} files / ${stats.trgFiles} TRG / ${stats.zipFiles} ZIP`;
     renderDirectory("data");
@@ -74,10 +77,112 @@ function bindUi() {
     tab.addEventListener("click", () => selectPage(tab.dataset.page));
   });
 
+  bindSplitters();
+
   els.filter.addEventListener("input", () => {
     state.currentFilter = els.filter.value.trim().toLowerCase();
     renderDirectory(state.currentPath);
   });
+}
+
+function bindSplitters() {
+  setupSplitter(els.columnSplitter, {
+    axis: "x",
+    property: "--narrative-width",
+    min: 24,
+    max: 48,
+    fallback: 33,
+    pointerToPercent: (event) => {
+      const rect = els.workspace.getBoundingClientRect();
+      return ((event.clientX - rect.left) / rect.width) * 100;
+    }
+  });
+
+  setupSplitter(els.rowSplitter, {
+    axis: "y",
+    property: "--ftp-height",
+    min: 30,
+    max: 70,
+    fallback: 50,
+    pointerToPercent: (event) => {
+      const rect = els.workspace.getBoundingClientRect();
+      return ((event.clientY - rect.top) / rect.height) * 100;
+    }
+  });
+}
+
+function setupSplitter(handle, options) {
+  if (!els.workspace || !handle) return;
+
+  const setPercent = (value) => {
+    const percent = clamp(value, options.min, options.max);
+    els.workspace.style.setProperty(options.property, `${percent}%`);
+    handle.setAttribute("aria-valuemin", String(options.min));
+    handle.setAttribute("aria-valuemax", String(options.max));
+    handle.setAttribute("aria-valuenow", String(Math.round(percent)));
+    handle.setAttribute("aria-valuetext", `${Math.round(percent)}%`);
+  };
+
+  const currentPercent = () => {
+    const inline = els.workspace.style.getPropertyValue(options.property);
+    const computed = getComputedStyle(els.workspace).getPropertyValue(options.property);
+    return Number.parseFloat(inline || computed) || options.fallback;
+  };
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    handle.classList.add("active");
+    document.body.classList.add("is-resizing");
+    handle.setPointerCapture(event.pointerId);
+
+    const move = (moveEvent) => {
+      setPercent(options.pointerToPercent(moveEvent));
+    };
+
+    const stop = () => {
+      handle.classList.remove("active");
+      document.body.classList.remove("is-resizing");
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    move(event);
+  });
+
+  handle.addEventListener("keydown", (event) => {
+    const keySteps = {
+      ArrowLeft: options.axis === "x" ? -2 : 0,
+      ArrowRight: options.axis === "x" ? 2 : 0,
+      ArrowUp: options.axis === "y" ? -2 : 0,
+      ArrowDown: options.axis === "y" ? 2 : 0
+    };
+    if (event.key === "Home") {
+      event.preventDefault();
+      setPercent(options.min);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      setPercent(options.max);
+      return;
+    }
+    const step = keySteps[event.key] || 0;
+    if (step !== 0) {
+      event.preventDefault();
+      setPercent(currentPercent() + step);
+    }
+  });
+
+  setPercent(currentPercent());
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
 }
 
 function selectPage(page) {
@@ -85,24 +190,43 @@ function selectPage(page) {
   els.pageContent.innerHTML = pages[page] || pages.about;
 }
 
-function buildTree(files) {
+function buildTree(manifest) {
   const root = { kind: "dir", name: "data", path: "data", children: new Map() };
+  const directories = Array.isArray(manifest) ? [] : manifest.directories || [];
+  const files = Array.isArray(manifest) ? manifest : manifest.files || [];
+
+  for (const directory of directories) {
+    ensureDirectory(root, directory.path, directory);
+  }
 
   for (const file of files) {
     const parts = file.path.split("/");
-    let cursor = root;
-    for (let i = 1; i < parts.length - 1; i++) {
-      const part = parts[i];
-      const path = parts.slice(0, i + 1).join("/");
-      if (!cursor.children.has(part)) {
-        cursor.children.set(part, { kind: "dir", name: part, path, children: new Map() });
-      }
-      cursor = cursor.children.get(part);
-    }
+    const cursor = ensureDirectory(root, parts.slice(0, -1).join("/"));
     cursor.children.set(parts[parts.length - 1], { kind: "file", ...file });
   }
 
   return root;
+}
+
+function ensureDirectory(root, path, metadata = {}) {
+  if (!path || path === "data") return root;
+
+  const parts = path.split("/");
+  let cursor = root;
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i];
+    const currentPath = parts.slice(0, i + 1).join("/");
+    let child = cursor.children.get(part);
+    if (!child || child.kind !== "dir") {
+      child = { kind: "dir", name: part, path: currentPath, children: new Map() };
+      cursor.children.set(part, child);
+    }
+    if (currentPath === path && metadata.modified) {
+      child.modified = metadata.modified;
+    }
+    cursor = child;
+  }
+  return cursor;
 }
 
 function getNode(path) {
@@ -212,11 +336,12 @@ function sizeLabel(size) {
 async function loadResource(item) {
   releaseBlobs();
   els.viewerTitle.textContent = item.entryName ? item.entryName : item.path;
-  els.downloadButton.hidden = true;
+  clearDownloadLink();
   els.viewerBody.innerHTML = `<div class="resource-meta">Loading ${escapeHtml(item.name || item.entryName)}...</div>`;
 
   try {
     if (item.type === "zip" && !item.zipPath) {
+      setDownloadLink(item);
       renderZipContents(item);
       return;
     }
@@ -230,12 +355,23 @@ async function loadResource(item) {
     else renderBinary(bytes, item);
 
     if (!item.zipPath) {
-      els.downloadButton.hidden = false;
-      els.downloadButton.onclick = () => window.open(encodePath(item.path), "_blank", "noopener");
+      setDownloadLink(item);
     }
   } catch (error) {
     showError(error);
   }
+}
+
+function clearDownloadLink() {
+  els.downloadButton.hidden = true;
+  els.downloadButton.removeAttribute("href");
+  els.downloadButton.removeAttribute("download");
+}
+
+function setDownloadLink(item) {
+  els.downloadButton.href = encodePath(item.path);
+  els.downloadButton.setAttribute("download", item.name || item.path.split("/").pop() || "download");
+  els.downloadButton.hidden = false;
 }
 
 async function fetchBytes(path) {
@@ -294,7 +430,7 @@ function renderBinary(bytes, item) {
       <div>${escapeHtml(item.path)}</div>
       <div>${sizeLabel(bytes.length)}</div>
     </div>
-    <p>This binary resource is preserved in the archive. Open the raw file to download or inspect it with external tools.</p>
+    <p>This binary resource is preserved in the archive and may need external tools for inspection.</p>
   `;
 }
 

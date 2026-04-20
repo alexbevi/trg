@@ -60,8 +60,10 @@ def zip_children(path: pathlib.Path) -> list[dict]:
 
 
 def main() -> None:
+    directories: list[dict] = []
     files: list[dict] = []
     stats = {
+        "directories": 0,
         "files": 0,
         "zipFiles": 0,
         "trgFiles": 0,
@@ -70,12 +72,24 @@ def main() -> None:
     }
 
     for path in sorted(ROOT.rglob("*"), key=lambda p: str(p).lower()):
+        rel = path.as_posix()
+        stat = path.stat()
+
+        if path.is_dir():
+            directories.append(
+                {
+                    "path": rel,
+                    "name": path.name,
+                    "modified": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                }
+            )
+            stats["directories"] += 1
+            continue
+
         if not path.is_file():
             continue
 
-        rel = path.as_posix()
         item_type, ext = classify(path.name)
-        stat = path.stat()
         item = {
             "path": rel,
             "name": path.name,
@@ -105,6 +119,7 @@ def main() -> None:
                 "generatedAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "root": ROOT.as_posix(),
                 "stats": stats,
+                "directories": directories,
                 "files": files,
             },
             indent=2,
