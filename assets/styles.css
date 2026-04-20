@@ -356,6 +356,11 @@ h1 {
   color: #fff;
 }
 
+.sort-icon {
+  color: var(--green);
+  font-size: 11px;
+}
+
 .ftp-listing .review-count-button {
   width: auto;
   min-width: 44px;

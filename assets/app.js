@@ -409,7 +409,14 @@ function contributorSortHeader(label, field) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = active ? "contributor-sort-button active" : "contributor-sort-button";
-  button.textContent = active ? `${label} [${state.contributorSort.direction}]` : `${label} [sort]`;
+  button.textContent = label;
+  if (active) {
+    const icon = document.createElement("span");
+    icon.className = "sort-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = state.contributorSort.direction === "desc" ? "▼" : "▲";
+    button.append(" ", icon);
+  }
   button.addEventListener("click", () => {
     if (state.contributorSort.field === field) {
       state.contributorSort.direction = state.contributorSort.direction === "desc" ? "asc" : "desc";
